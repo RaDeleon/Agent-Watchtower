@@ -7,6 +7,8 @@
 //   watchtower serve [--port <n>]
 //   watchtower report [--out <file>|-]
 //   watchtower sync [--quiet] [--no-rollup]   project every enabled source, then run the installed rollup
+//   watchtower schedule [--day <d>] [--time HH:MM] [--until YYYY-MM-DD] [--dry-run]   weekly sync via launchd or cron
+//   watchtower schedule --status | --remove
 //   watchtower ingest --stdin --source <id>
 //   watchtower setup [--yes] [--[no-]status-line|backfill|link|open] [--disable <id,…>]
 //
@@ -32,6 +34,8 @@ const USAGE = [
   "       watchtower serve [--port <n>]        run the dashboard in this terminal (also syncs every dashboard.syncSeconds)",
   "       watchtower report [--out <file>|-]   (default ./watchtower-report.html; replaces an existing file)",
   "       watchtower sync [--quiet] [--no-rollup]   projects every enabled source, then runs the installed rollup",
+  "       watchtower schedule [--day fri] [--time 20:00] [--until YYYY-MM-DD] [--dry-run]   sync weekly (launchd or cron); run again to change it",
+  "       watchtower schedule --status | --remove",
   "       watchtower ingest --stdin --source <id>",
   "       watchtower setup [--yes] [--[no-]status-line|backfill|link|open] [--disable <id,…>]   install capture and set up, asking first",
 ].join("\n");
@@ -145,6 +149,75 @@ if (cmd === "sync") {
   // after the summary, so a script can see both what worked and what did not.
   const failed = sources.some((s) => s.error !== undefined) || (rollup !== undefined && rollup.ran && !rollup.ok);
   process.exit(failed ? 1 : 0);
+}
+
+if (cmd === "schedule") {
+  // A weekly `watchtower sync` from launchd (macOS) or cron (Linux). Running it
+  // again replaces the job; lib/schedule.ts has the details.
+  const { loadConfig } = await import("../lib/config.ts");
+  const s = await import("../lib/schedule.ts");
+  const { realpathSync } = await import("node:fs");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+
+  const host = s.realHost();
+  const today = s.localDay();
+  const text = (v, name) => {
+    if (v === true) fail(`--${name} needs a value`);
+    return v;
+  };
+  const attempt = (f) => {
+    try {
+      return f();
+    } catch (e) {
+      fail(`watchtower schedule: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  if (flag("run") === true) {
+    // The job itself. Its output goes to the log launchd or cron redirects it to.
+    const until = flag("until");
+    const code = s.runScheduled({
+      until: typeof until === "string" ? until : null,
+      today,
+      host,
+      sync: () => spawnSync(process.execPath, [process.argv[1], "sync"], { stdio: "inherit" }).status ?? 1,
+      print: (line) => console.log(line),
+    });
+    process.exit(code);
+  }
+
+  const cfg = loadConfig();
+  const log = path.join(path.dirname(cfg.database.path), s.SYNC_LOG);
+  if (flag("remove") === true) {
+    console.log(attempt(() => s.removeSchedule(host)));
+    process.exit(0);
+  }
+  if (flag("status") === true) {
+    console.log(attempt(() => s.scheduleStatus(host, log)));
+    process.exit(0);
+  }
+
+  const day = flag("day");
+  const time = flag("time");
+  const until = flag("until");
+  const spec = attempt(() => ({
+    weekday: day === undefined ? 5 : s.parseDay(text(day, "day")),
+    ...(time === undefined ? { hour: 20, minute: 0 } : s.parseTime(text(time, "time"))),
+    until: until === undefined ? null : s.parseUntil(text(until, "until"), today),
+    node: process.execPath,
+    script: realpathSync(process.argv[1]),
+    cwd: process.cwd(),
+    log,
+    env: s.jobEnv(process.execPath, process.env),
+  }));
+  if (flag("dry-run") === true) {
+    console.log(`watchtower: would schedule sync ${s.describe(spec)}; nothing was written`);
+    console.log(host.platform === "darwin" ? attempt(() => s.launchdPlist(spec)) : attempt(() => s.cronLine(spec)));
+    process.exit(0);
+  }
+  console.log(attempt(() => s.installSchedule(spec, host)));
+  process.exit(0);
 }
 
 if (cmd === "serve") {

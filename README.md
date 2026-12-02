@@ -59,6 +59,7 @@ It also turns that history into a character sheet. Tools, projects, models and C
 | **Attributes** | Six D&D stats (STR, DEX, CON, INT, WIS, CHA), each with a 30- and 7-day Form, a Base level trained by hours and Form, and a Now level this week boosts or drains. |
 | **Quests & achievements** | Weekly habit targets, dated bronze-to-platinum milestones, Quest Points and Achievement Points. |
 | **Portable reports** | A self-contained HTML report with the historical views and range controls. |
+| **Scheduled sync** | `watchtower schedule` keeps Codex, Hermes and the other sources current with a weekly sync from launchd or cron, with no dashboard left open. |
 | **Themes** | Five colour themes and two navigation layouts, switched in place and remembered by your browser. |
 
 ## What's new
@@ -187,7 +188,7 @@ Ensure `~/.local/bin` is on your PATH. The link points at this checkout, so keep
 | **Codex / Hermes** | Each tool's usage and progression, with source-specific cost labels. |
 | **Sources** | Detection, ingestion status and provenance. |
 
-The gear at the top right opens Settings: five colour themes (Amber, Claude, SF Giants, Toronto Raptors and Buffalo Bills) and pill or sidebar navigation. Your choice is kept in the browser and applied before the page paints. The historical pages have range controls. Live polls every **5 seconds** by default; background source sync runs every **300 seconds** while the server is running.
+The gear at the top right opens Settings: five colour themes (Amber, Claude, SF Giants, Toronto Raptors and Buffalo Bills) and pill or sidebar navigation. Your choice is kept in the browser and applied before the page paints. The historical pages have range controls. Live polls every **5 seconds** by default; background source sync runs every **300 seconds** while the server is running, and [`watchtower schedule`](#scheduled-sync) syncs weekly when it is not.
 
 ```bash
 watchtower                         # open or reuse the background dashboard
@@ -196,10 +197,34 @@ watchtower serve                   # serve in the foreground
 watchtower open --port 4318         # use another port
 watchtower sync                     # refresh sources and run the installed rollup
 watchtower sync --no-rollup         # refresh source records only
+watchtower schedule                 # sync every Friday at 20:00 (see Scheduled sync)
 watchtower report --out report.html
 ```
 
 Reports contain the historical pages, including Character and Quests. Live is omitted because its readings would become stale. Report generation replaces an existing output file; reports contain your local usage metadata, so review them before sharing.
+
+### Scheduled sync
+
+Claude's numbers update on their own: its hooks ingest and roll up at the end of every session. Codex, Hermes, OpenViking and Atlas update only when `watchtower sync` runs, by hand or every 300 seconds while the dashboard is open. If you rarely leave the dashboard open, schedule the sync:
+
+```bash
+watchtower schedule                                   # every Friday at 20:00, until you remove it
+watchtower schedule --day fri --time 20:00 --until 2027-02-01   # the same, ending on a date
+watchtower schedule --dry-run                         # print the job; write nothing
+watchtower schedule --status                          # what is scheduled, and the last run
+watchtower schedule --remove                          # remove it
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--day` | Weekday: `mon` to `sun`, the full name, or `0`–`7` (0 and 7 are Sunday). Default `fri`. |
+| `--time` | Local time, 24-hour `HH:MM`. Default `20:00`. |
+| `--until` | Optional end date, `YYYY-MM-DD`. The first run on or after it removes the job instead of syncing. |
+| `--dry-run` | Print the launchd plist or the cron line and change nothing. |
+
+On **macOS** the job is a launchd agent, `~/Library/LaunchAgents/agent-watchtower.sync.plist`. A run missed while the Mac is asleep happens when it wakes. On **Linux** it is one line in your crontab, tagged `# agent-watchtower.sync`; cron skips a run the machine is off for. Other lines in your crontab are kept. Each run appends to `watchtower-sync.log` beside the database.
+
+**Changing it.** Run `watchtower schedule` again with the new options; it replaces the existing job, so there is only ever one. Run it from the same directory as before, because the job runs where it was installed from and reads the same config file. The job records the absolute paths of Node and of this checkout at install time, so run it again after moving the checkout or switching Node to a different path. Pulling new code needs no reinstall: the job runs the checkout's current `bin/watchtower`.
 
 ## Character, attributes and quests
 
@@ -364,7 +389,8 @@ Use temporary fixtures or a SQLite `.backup` copy for experiments, with `WATCHTO
 
 | Location | Responsibility |
 | --- | --- |
-| [bin/watchtower](bin/watchtower) | CLI dispatch, dashboard launch, sync and report commands. |
+| [bin/watchtower](bin/watchtower) | CLI dispatch, dashboard launch, sync, schedule and report commands. |
+| [lib/schedule.ts](lib/schedule.ts) | The weekly sync job: the launchd plist or cron line, install, remove, status and each run. |
 | [capture/](capture/) | Claude hook/status capture, transcript ingestion, schema, rollup and installer. |
 | [lib/core/](lib/core/) | Source-neutral schema, record validation, batched ingestion, identities and sync. |
 | [lib/adapters/](lib/adapters/) | Claude, Codex, Hermes, OpenViking and Atlas adapters. |

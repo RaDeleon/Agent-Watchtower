@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm test                              # vitest run — the whole suite (1316 tests, 82 files)
+npm test                              # vitest run — the whole suite (1334 tests, 83 files)
 npm run typecheck                     # tsc --noEmit
 npm run lint                          # pinned ShellCheck over the scripts
 npm run release -- v1.1.0 [--dry-run] # build, verify and publish a pushed tag's release from this machine
@@ -16,6 +16,7 @@ watchtower                            # open the dashboard in a browser, startin
 watchtower sync [--no-rollup]         # project every source into wt_*, then run the installed rollup
 watchtower setup [--yes]               # guided install: requirements, a few questions (one per detected source), a settings.json diff, then capture and the chosen steps
 watchtower stop                       # stop the background dashboard (its log: watchtower-serve.log beside the DB)
+watchtower schedule [--day fri] [--time 20:00] [--until YYYY-MM-DD] [--dry-run]   # weekly sync via launchd/cron; --status, --remove
 ln -s "$PWD/bin/watchtower" ~/.local/bin/watchtower   # one-time, from the repo root: put `watchtower` on PATH
 ```
 
